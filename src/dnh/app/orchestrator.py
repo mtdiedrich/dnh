@@ -16,6 +16,7 @@ from dnh.engine.validator import Validator
 from dnh.llm.client import LLM, Message, ToolCall
 from dnh.app.tools import ToolContext, execute_tool, export_schemas
 from dnh.app.context import build_director_context
+from dnh.app.summarize import Summarizer
 
 
 @dataclass
@@ -40,6 +41,7 @@ class Orchestrator:
         max_tool_rounds: int = 10,
         recent_log_window: int = 8,
         on_token: Callable[[str], None] | None = None,
+        summarizer: Summarizer | None = None,
     ) -> None:
         self._llm = llm
         self._ruleset = ruleset
@@ -49,6 +51,7 @@ class Orchestrator:
         self._recent_log_window = recent_log_window
         self._on_token = on_token
         self._validator = Validator()
+        self._summarizer = summarizer
 
     def run_turn(self, player_input: str, turn_number: int = 0) -> TurnResult:
         p = self._persistence
@@ -174,6 +177,10 @@ class Orchestrator:
                         if goal.id == upd["goal_id"]:
                             goal.progress = upd["new_progress"]
                 p.save_npc(cid, npc)
+
+        # --- 10. Rolling summarization ---
+        if self._summarizer is not None:
+            self._summarizer.maybe_summarize(turn_number)
 
         return TurnResult(
             narration=narration,
