@@ -1,0 +1,173 @@
+"""FastAPI application — HTTP + SSE interface for the dnh engine."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import pathlib
+import re
+import uuid
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from sse_starlette.sse import EventSourceResponse
+
+from dnh.engine.models import Campaign, Character, GameTime, Location, Ruleset, Scene
+from dnh.engine.persistence import Persistence
+from dnh.llm.client import LLM
+from dnh.llm.providers.openai_compatible import OpenAICompatibleAdapter
+from dnh.app.orchestrator import Orchestrator
+
+_RULESETS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent.parent / "rulesets"
+
+app = FastAPI(title="dnh")
+
+# Module-level singletons — monkeypatched in tests
+_persistence = Persistence(base_dir=pathlib.Path("campaigns"))
+
+
+def _load_ruleset() -> Ruleset:
+    data = json.loads((_RULESETS_DIR / "default-d20.json").read_text(encoding="utf-8"))
+    return Ruleset(**data)
+
+
+def _make_llm() -> LLM:
+    base_url = os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434")
+    model = os.environ.get("DNH_LLM_MODEL", "llama3")
+    return OpenAICompatibleAdapter(base_url=base_url, model=model)
+
+
+_ruleset = _load_ruleset()
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    return slug or "campaign"
+
+
+# ---------------------------------------------------------------------------
+# Request / Response models
+# ---------------------------------------------------------------------------
+
+class CreateCampaignRequest(BaseModel):
+    name: str
+    ruleset_id: str = "default-d20"
+    rng_seed: int = 42
+
+
+class TurnRequest(BaseModel):
+    player_input: str
+    turn_number: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@app.post("/campaigns", status_code=201)
+def create_campaign(body: CreateCampaignRequest) -> dict[str, Any]:
+    campaign_id = f"{_slugify(body.name)}_{uuid.uuid4().hex[:6]}"
+    campaign = Campaign(
+        id=campaign_id,
+        name=body.name,
+        ruleset_id=body.ruleset_id,
+        rng_seed=body.rng_seed,
+        game_time=GameTime(),
+    )
+    _persistence.init_campaign(campaign_id)
+    _persistence.save_campaign(campaign)
+
+    pc = Character(
+        id="pc_hero",
+        name="Hero",
+        kind="pc",
+        ruleset_id=body.ruleset_id,
+        attributes={"str": 10, "dex": 10, "int": 10, "cha": 10, "wil": 10},
+        location="loc_start",
+    )
+    _persistence.save_pc(campaign_id, pc)
+
+    loc = Location(id="loc_start", name="Starting Area", description="Your adventure begins here.")
+    _persistence.save_location(campaign_id, loc)
+
+    scene = Scene(location="loc_start", present=["pc_hero"])
+    _persistence.save_scene(campaign_id, scene)
+
+    return {"id": campaign_id, "name": body.name}
+
+
+@app.get("/campaigns/{campaign_id}")
+def get_campaign(campaign_id: str) -> dict[str, Any]:
+    try:
+        campaign = _persistence.load_campaign(campaign_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return campaign.model_dump()
+
+
+@app.post("/campaigns/{campaign_id}/turn")
+async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceResponse:
+    try:
+        _persistence.load_campaign(campaign_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    result_holder: list[Any] = []
+
+    def on_token(token: str) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, token)
+
+    orchestrator = Orchestrator(
+        llm=_make_llm(),
+        ruleset=_ruleset,
+        persistence=_persistence,
+        campaign_id=campaign_id,
+        on_token=on_token,
+    )
+
+    def run_sync() -> None:
+        try:
+            result = orchestrator.run_turn(body.player_input, body.turn_number)
+            result_holder.append(result)
+        except Exception as exc:
+            result_holder.append(exc)
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    loop.run_in_executor(None, run_sync)
+
+    async def generate():
+        while True:
+            token = await queue.get()
+            if token is None:
+                item = result_holder[0] if result_holder else None
+                if isinstance(item, Exception):
+                    yield {"event": "error", "data": str(item)}
+                else:
+                    done_data: dict[str, Any] = {
+                        "turn_number": item.turn_number if item else body.turn_number,
+                        "tool_log": item.tool_log if item else [],
+                    }
+                    yield {"event": "done", "data": json.dumps(done_data)}
+                break
+            yield {"event": "token", "data": token}
+
+    return EventSourceResponse(generate())
+
+
+@app.get("/campaigns/{campaign_id}/log")
+def get_log(campaign_id: str, n: int = 20) -> list[dict[str, Any]]:
+    log_path = _persistence.campaign_dir(campaign_id) / "log.jsonl"
+    if not log_path.exists():
+        return []
+    lines = log_path.read_text(encoding="utf-8").strip().splitlines()
+    entries: list[dict[str, Any]] = []
+    for line in lines[-n:]:
+        try:
+            entries.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    return entries
