@@ -1,0 +1,47 @@
+{
+  "id": "default-d20",
+  "name": "Default d20",
+  "dice": { "expression": "1d20" },
+  "attributes": [
+    { "key": "str", "name": "Strength" },
+    { "key": "dex", "name": "Dexterity" },
+    { "key": "int", "name": "Intelligence" },
+    { "key": "cha", "name": "Charisma" },
+    { "key": "wil", "name": "Will" }
+  ],
+  "modifier_formula": "attribute_value",
+  "skills": [
+    { "key": "persuasion", "name": "Persuasion", "attribute": "cha" },
+    { "key": "athletics",  "name": "Athletics",  "attribute": "str" }
+  ],
+  "difficulty_ladder": {
+    "trivial": 5,
+    "easy": 10,
+    "medium": 15,
+    "hard": 20,
+    "very_hard": 25,
+    "legendary": 30
+  },
+  "resolution": {
+    "type": "roll_vs_dc",
+    "success_rule": "total >= dc",
+    "opposed_rule": "higher_total_wins",
+    "tie": "defender"
+  },
+  "resources": [
+    { "key": "hp", "name": "Health", "default": 20, "min": 0 }
+  ],
+  "statuses": [
+    {
+      "key": "intimidated",
+      "name": "Intimidated",
+      "modifiers": [{ "target": "cha", "delta": -2 }],
+      "duration": { "type": "scene" }
+    }
+  ],
+  "social": {
+    "actions": ["persuade", "intimidate", "command", "deceive"],
+    "resist_attribute": "wil",
+    "resist_window": "at_compulsion"
+  }
+}
