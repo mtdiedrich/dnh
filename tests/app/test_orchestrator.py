@@ -8,7 +8,8 @@ from typing import Any, Sequence
 import pytest
 
 from dnh.engine.models import (
-    Campaign, Character, GameTime, Location, Relationship, Ruleset, Scene,
+    Campaign, Character, GameTime, Goal, Location, Relationship, Ruleset, Scene,
+    ScheduleEntry,
 )
 from dnh.engine.clock import Clock
 from dnh.engine.persistence import Persistence
@@ -317,3 +318,139 @@ def test_max_tool_rounds_guard(persistence, ruleset):
     assert len(result.narration) > 0
     # Tool log should have entries (up to max_tool_rounds worth)
     assert len(result.tool_log) > 0
+
+
+# ---------------------------------------------------------------------------
+# Test 8 — scheduler resolves NPC presence from schedule (should be present)
+# ---------------------------------------------------------------------------
+
+def _simple_backend(text="Done."):
+    def backend(messages, tools, system):
+        return {"text": text, "tool_calls": [], "stop_reason": "stop"}
+    return backend
+
+
+def test_scheduler_resolves_presence(ruleset, tmp_path):
+    """NPC scheduled for morning at loc_mall is present when game time is morning."""
+    mara_scheduled = Character(
+        id="npc_mara", name="Mara", kind="npc", ruleset_id=ruleset.id,
+        attributes={"str": 2, "dex": 3, "int": 4, "cha": 5, "wil": 3},
+        location="",
+        schedule=[ScheduleEntry(when="morning", location="loc_mall")],
+    )
+    campaign = Campaign(
+        id="sched_camp", name="Sched", ruleset_id=ruleset.id,
+        rng_seed=1, game_time=GameTime(day=1, segment="morning"),
+    )
+    pc = Character(
+        id="pc_hero", name="Hero", kind="pc", ruleset_id=ruleset.id,
+        attributes={"str": 4, "dex": 2, "int": 3, "cha": 5, "wil": 8},
+        location="loc_mall",
+    )
+    loc = Location(id="loc_mall", name="Mall", description="Mall.")
+    scene = Scene(location="loc_mall", present=["pc_hero"])
+
+    p = Persistence(base_dir=tmp_path)
+    p.init_campaign("sched_camp")
+    p.save_campaign(campaign)
+    p.save_pc("sched_camp", pc)
+    p.save_npc("sched_camp", mara_scheduled)
+    p.save_location("sched_camp", loc)
+    p.save_scene("sched_camp", scene)
+
+    orc = Orchestrator(
+        llm=FakeProviderAdapter(backend=_simple_backend()),
+        ruleset=ruleset,
+        persistence=p,
+        campaign_id="sched_camp",
+    )
+    result = orc.run_turn("look", turn_number=0)
+
+    assert "npc_mara" in result.new_scene.present
+
+
+# ---------------------------------------------------------------------------
+# Test 9 — scheduler excludes NPC not scheduled at current time segment
+# ---------------------------------------------------------------------------
+
+def test_scheduler_excludes_absent_npc(ruleset, tmp_path):
+    """NPC scheduled for evening is absent when game time is morning."""
+    mara_evening = Character(
+        id="npc_mara", name="Mara", kind="npc", ruleset_id=ruleset.id,
+        attributes={"str": 2, "dex": 3, "int": 4, "cha": 5, "wil": 3},
+        location="",
+        schedule=[ScheduleEntry(when="evening", location="loc_mall")],
+    )
+    campaign = Campaign(
+        id="absent_camp", name="Absent", ruleset_id=ruleset.id,
+        rng_seed=1, game_time=GameTime(day=1, segment="morning"),
+    )
+    pc = Character(
+        id="pc_hero", name="Hero", kind="pc", ruleset_id=ruleset.id,
+        attributes={"str": 4, "dex": 2, "int": 3, "cha": 5, "wil": 8},
+        location="loc_mall",
+    )
+    loc = Location(id="loc_mall", name="Mall", description="Mall.")
+    scene = Scene(location="loc_mall", present=["pc_hero", "npc_mara"])
+
+    p = Persistence(base_dir=tmp_path)
+    p.init_campaign("absent_camp")
+    p.save_campaign(campaign)
+    p.save_pc("absent_camp", pc)
+    p.save_npc("absent_camp", mara_evening)
+    p.save_location("absent_camp", loc)
+    p.save_scene("absent_camp", scene)
+
+    orc = Orchestrator(
+        llm=FakeProviderAdapter(backend=_simple_backend()),
+        ruleset=ruleset,
+        persistence=p,
+        campaign_id="absent_camp",
+    )
+    result = orc.run_turn("look", turn_number=0)
+
+    assert "npc_mara" not in result.new_scene.present
+
+
+# ---------------------------------------------------------------------------
+# Test 10 — goal advancement runs after turn (progress += 0.05 per segment)
+# ---------------------------------------------------------------------------
+
+def test_goal_advancement_after_turn(ruleset, tmp_path):
+    """Active NPC goal progress advances by 0.05 after one turn."""
+    mara_with_goal = Character(
+        id="npc_mara", name="Mara", kind="npc", ruleset_id=ruleset.id,
+        attributes={"str": 2, "dex": 3, "int": 4, "cha": 5, "wil": 3},
+        location="loc_mall",
+        goals=[Goal(id="g1", text="Collect the debt", priority=1, progress=0.0, state="active")],
+    )
+    campaign = Campaign(
+        id="goal_camp", name="Goals", ruleset_id=ruleset.id,
+        rng_seed=1, game_time=GameTime(day=1, segment="morning"),
+    )
+    pc = Character(
+        id="pc_hero", name="Hero", kind="pc", ruleset_id=ruleset.id,
+        attributes={"str": 4, "dex": 2, "int": 3, "cha": 5, "wil": 8},
+        location="loc_mall",
+    )
+    loc = Location(id="loc_mall", name="Mall", description="Mall.")
+    scene = Scene(location="loc_mall", present=["pc_hero", "npc_mara"])
+
+    p = Persistence(base_dir=tmp_path)
+    p.init_campaign("goal_camp")
+    p.save_campaign(campaign)
+    p.save_pc("goal_camp", pc)
+    p.save_npc("goal_camp", mara_with_goal)
+    p.save_location("goal_camp", loc)
+    p.save_scene("goal_camp", scene)
+
+    orc = Orchestrator(
+        llm=FakeProviderAdapter(backend=_simple_backend()),
+        ruleset=ruleset,
+        persistence=p,
+        campaign_id="goal_camp",
+    )
+    orc.run_turn("look", turn_number=0)
+
+    reloaded = p.load_npc("goal_camp", "npc_mara")
+    assert pytest.approx(reloaded.goals[0].progress) == 0.05

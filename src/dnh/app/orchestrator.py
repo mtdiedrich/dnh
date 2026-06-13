@@ -10,6 +10,7 @@ from dnh.engine.models import Character, Ruleset, Scene
 from dnh.engine.clock import Clock
 from dnh.engine.persistence import Persistence
 from dnh.engine.rng import RNG
+from dnh.engine.scheduler import NpcScheduler
 from dnh.engine.status import StatusManager
 from dnh.engine.validator import Validator
 from dnh.llm.client import LLM, Message, ToolCall
@@ -58,20 +59,28 @@ class Orchestrator:
         pc = p.load_pc(cid)
         scene = p.load_scene(cid)
 
-        present_npc_ids = [a for a in scene.present if a != pc.id]
-        npcs: dict[str, Character] = {}
-        for npc_id in present_npc_ids:
-            try:
-                npcs[npc_id] = p.load_npc(cid, npc_id)
-            except FileNotFoundError:
-                pass
-
         location_id = scene.location
         try:
             location = p.load_location(cid, location_id)
         except FileNotFoundError:
             from dnh.engine.models import Location
             location = Location(id=location_id, name=location_id)
+
+        # Resolve presence via scheduler (refreshes from schedule/location field)
+        scheduler = NpcScheduler()
+        all_npc_ids = p.list_npcs(cid)
+        all_npcs = []
+        for nid in all_npc_ids:
+            try:
+                all_npcs.append(p.load_npc(cid, nid))
+            except FileNotFoundError:
+                pass
+        npc_ids_present = scheduler.resolve_presence(location, all_npcs, campaign.game_time)
+        scene.present = [pc.id] + npc_ids_present
+        npcs: dict[str, Character] = {
+            nid: next(n for n in all_npcs if n.id == nid)
+            for nid in npc_ids_present
+        }
 
         clock = Clock(campaign.game_time)
 
@@ -155,6 +164,16 @@ class Orchestrator:
         for npc in npcs.values():
             p.save_npc(cid, npc)
         p.save_scene(cid, scene)
+
+        # --- 9. Lazy goal advancement (1 segment per turn) ---
+        for npc in npcs.values():
+            updates = scheduler.advance_goals(npc, elapsed_segments=1)
+            if updates:
+                for upd in updates:
+                    for goal in npc.goals:
+                        if goal.id == upd["goal_id"]:
+                            goal.progress = upd["new_progress"]
+                p.save_npc(cid, npc)
 
         return TurnResult(
             narration=narration,
