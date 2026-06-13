@@ -1,0 +1,11 @@
+{
+  "id": "loc_mall",
+  "name": "Riverside Mall",
+  "description": "A mid-size shopping mall with flickering fluorescent lights and the faint smell of pretzels. Mara runs a small money-lending operation from a booth near the food court.",
+  "connections": ["loc_street"],
+  "default_occupants": ["npc_mara"],
+  "objects": [
+    { "id": "obj_crate", "name": "Heavy crate", "interactions": ["lift", "open"] }
+  ],
+  "events": []
+}

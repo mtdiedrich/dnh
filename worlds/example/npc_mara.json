@@ -1,0 +1,33 @@
+{
+  "id": "npc_mara",
+  "name": "Mara Vossen",
+  "kind": "npc",
+  "ruleset_id": "default-d20",
+  "attributes": { "str": 2, "dex": 3, "int": 4, "cha": 5, "wil": 3 },
+  "skills": { "persuasion": 2 },
+  "resources": { "hp": 18 },
+  "inventory": [
+    { "id": "item_ledger", "name": "Leather ledger", "qty": 1, "tags": ["clue"] }
+  ],
+  "statuses": [],
+  "location": "loc_mall",
+  "profile": "Mara is a composed, patient creditor who never raises her voice. She prefers leverage over threats. She remembers every debt and every face.",
+  "goals": [
+    {
+      "id": "goal_debt",
+      "text": "Recover the 400 owed by the player before the week ends.",
+      "priority": 1,
+      "progress": 0.0,
+      "state": "active"
+    }
+  ],
+  "schedule": [
+    { "when": "morning", "location": "loc_mall" },
+    { "when": "afternoon", "location": "loc_mall" },
+    { "when": "evening", "location": "loc_mall" },
+    { "when": "night", "location": "loc_home" }
+  ],
+  "memory": [],
+  "relationships": { "pc": { "trust": -1, "fear": 0 } },
+  "compulsions": []
+}

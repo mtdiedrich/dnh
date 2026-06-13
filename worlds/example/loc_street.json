@@ -1,0 +1,9 @@
+{
+  "id": "loc_street",
+  "name": "Main Street",
+  "description": "A busy commercial street outside the mall. Traffic noise, pedestrians.",
+  "connections": ["loc_mall"],
+  "default_occupants": [],
+  "objects": [],
+  "events": []
+}
