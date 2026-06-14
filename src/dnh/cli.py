@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import threading
+import sys
 import time
 import webbrowser
 from pathlib import Path
@@ -109,9 +109,15 @@ def _start_llm_server(
     return proc
 
 
-def _run_uvicorn(host: str, port: int) -> None:
-    import uvicorn
-    uvicorn.run("dnh.app.main:app", host=host, port=port, log_level="warning")
+def _start_web_server_proc(host: str, port: int) -> "subprocess.Popen[bytes]":
+    """Launch uvicorn in a subprocess, stripping PYTHONPATH so conda can't contaminate imports."""
+    clean_env = dict(os.environ)
+    clean_env.pop("PYTHONPATH", None)
+    return subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "dnh.app.main:app",
+         "--host", host, "--port", str(port), "--log-level", "warning"],
+        env=clean_env,
+    )
 
 
 def main() -> None:
@@ -167,14 +173,9 @@ def main() -> None:
     os.environ["DNH_LLM_BASE_URL"] = llm_url
     os.environ["DNH_LLM_MODEL"] = llm_model
 
-    # ── Start web server in background thread ─────────────────────────────
-    web_thread = threading.Thread(
-        target=_run_uvicorn,
-        args=("0.0.0.0", args.port),
-        daemon=True,
-    )
-    web_thread.start()
-    time.sleep(0.8)  # give uvicorn time to bind
+    # ── Start web server as subprocess (avoids PYTHONPATH contamination) ──
+    web_proc = _start_web_server_proc("0.0.0.0", args.port)
+    time.sleep(1.5)  # give uvicorn time to bind
 
     web_url = f"http://localhost:{args.port}"
     print(f"\ndnh is running at {web_url}")
@@ -188,6 +189,11 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nShutting down…")
     finally:
+        web_proc.terminate()
+        try:
+            web_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            web_proc.kill()
         if llm_proc is not None:
             llm_proc.terminate()
             try:
