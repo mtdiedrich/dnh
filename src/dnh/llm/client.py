@@ -31,4 +31,5 @@ class LLM(Protocol):
         tools: Sequence[dict[str, Any]],
         system: str | None,
         on_token: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
     ) -> Turn: ...

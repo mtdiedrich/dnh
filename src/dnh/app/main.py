@@ -35,7 +35,7 @@ def _load_ruleset() -> Ruleset:
 def _make_llm() -> LLM:
     base_url = os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434")
     model = os.environ.get("DNH_LLM_MODEL", "llama3")
-    return OpenAICompatibleAdapter(base_url=base_url, model=model)
+    return OpenAICompatibleAdapter(base_url=base_url, model=model, stream=True)
 
 
 _ruleset = _load_ruleset()
@@ -114,11 +114,15 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
         raise HTTPException(status_code=404, detail="Campaign not found")
 
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    # queue items: (event_name, data) tuples, or None as the done sentinel
+    queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
     result_holder: list[Any] = []
 
     def on_token(token: str) -> None:
-        loop.call_soon_threadsafe(queue.put_nowait, token)
+        loop.call_soon_threadsafe(queue.put_nowait, ("token", token))
+
+    def on_reasoning(token: str) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, ("reasoning", token))
 
     orchestrator = Orchestrator(
         llm=_make_llm(),
@@ -126,6 +130,7 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
         persistence=_persistence,
         campaign_id=campaign_id,
         on_token=on_token,
+        on_reasoning=on_reasoning,
     )
 
     def run_sync() -> None:
@@ -141,19 +146,20 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
 
     async def generate():
         while True:
-            token = await queue.get()
-            if token is None:
-                item = result_holder[0] if result_holder else None
-                if isinstance(item, Exception):
-                    yield {"event": "error", "data": str(item)}
+            item = await queue.get()
+            if item is None:
+                result = result_holder[0] if result_holder else None
+                if isinstance(result, Exception):
+                    yield {"event": "error", "data": str(result)}
                 else:
                     done_data: dict[str, Any] = {
-                        "turn_number": item.turn_number if item else body.turn_number,
-                        "tool_log": item.tool_log if item else [],
+                        "turn_number": result.turn_number if result else body.turn_number,
+                        "tool_log": result.tool_log if result else [],
                     }
                     yield {"event": "done", "data": json.dumps(done_data)}
                 break
-            yield {"event": "token", "data": token}
+            event_name, data = item
+            yield {"event": event_name, "data": data}
 
     return EventSourceResponse(generate())
 

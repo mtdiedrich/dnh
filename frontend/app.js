@@ -125,7 +125,9 @@ async function sendTurn(text) {
   $sendBtn.disabled = true;
 
   appendPlayerInput(text);
-  const streamPara = appendStreamingPara();
+
+  let reasoningBlock = null;   // <details> for thinking
+  let streamPara = null;       // narration <p>
 
   try {
     const resp = await fetch(`${API}/campaigns/${campaignId}/turn`, {
@@ -137,23 +139,33 @@ async function sendTurn(text) {
     if (!resp.ok) throw new Error(`Turn failed: ${resp.status}`);
 
     await readSSE(resp.body, {
+      reasoning(data) {
+        if (!reasoningBlock) reasoningBlock = appendReasoningBlock();
+        reasoningBlock.pre.textContent += data;
+        scrollBottom();
+      },
       token(data) {
+        if (reasoningBlock && !reasoningBlock.sealed) {
+          reasoningBlock.details.open = false;
+          reasoningBlock.sealed = true;
+        }
+        if (!streamPara) streamPara = appendStreamingPara();
         streamPara.textContent += data;
         scrollBottom();
       },
       done(data) {
-        streamPara.classList.remove('narration-streaming');
+        if (streamPara) streamPara.classList.remove('narration-streaming');
         turnNumber++;
         scrollBottom();
         refreshSidePanel();
       },
       error(data) {
-        streamPara.classList.remove('narration-streaming');
+        if (streamPara) streamPara.classList.remove('narration-streaming');
         appendError(data);
       },
     });
   } catch (err) {
-    streamPara.classList.remove('narration-streaming');
+    if (streamPara) streamPara.classList.remove('narration-streaming');
     appendError(err.message);
   } finally {
     $playerInput.disabled = false;
@@ -251,6 +263,20 @@ function renderSceneFromSnapshot(snapshot) {
 }
 
 // ── DOM helpers ───────────────────────────────────────────────────────────
+
+function appendReasoningBlock() {
+  const details = document.createElement('details');
+  details.className = 'reasoning-block';
+  details.open = true;
+  const summary = document.createElement('summary');
+  summary.textContent = 'Thinking…';
+  const pre = document.createElement('pre');
+  details.appendChild(summary);
+  details.appendChild(pre);
+  $narration.appendChild(details);
+  scrollBottom();
+  return { details, pre, sealed: false };
+}
 
 function appendPlayerInput(text) {
   const p = document.createElement('p');

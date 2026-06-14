@@ -41,6 +41,7 @@ class Orchestrator:
         max_tool_rounds: int = 10,
         recent_log_window: int = 8,
         on_token: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
         summarizer: Summarizer | None = None,
     ) -> None:
         self._llm = llm
@@ -50,6 +51,7 @@ class Orchestrator:
         self._max_tool_rounds = max_tool_rounds
         self._recent_log_window = recent_log_window
         self._on_token = on_token
+        self._on_reasoning = on_reasoning
         self._validator = Validator()
         self._summarizer = summarizer
 
@@ -200,7 +202,7 @@ class Orchestrator:
         narration = ""
 
         for _round in range(self._max_tool_rounds + 1):
-            turn = self._llm.turn(messages, tools, system_prompt, self._on_token)
+            turn = self._llm.turn(messages, tools, system_prompt, self._on_token, self._on_reasoning)
 
             if not turn.tool_calls:
                 narration = turn.text or ""
