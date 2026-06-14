@@ -1,5 +1,5 @@
+import importlib.resources
 import json
-import pathlib
 import pytest
 
 from dnh.engine.models import (
@@ -9,7 +9,7 @@ from dnh.engine.clock import Clock
 from dnh.engine.rng import RNG
 from dnh.app.tools import ToolContext, execute_tool, export_schemas
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 
 @pytest.fixture

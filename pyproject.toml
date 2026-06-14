@@ -21,6 +21,9 @@ dev = [
     "httpx>=0.27",
 ]
 
+[tool.setuptools.package-data]
+"dnh" = ["rulesets/*.json", "frontend/*.html", "frontend/*.css", "frontend/*.js"]
+
 [project.scripts]
 dnh = "dnh.cli:main"
 

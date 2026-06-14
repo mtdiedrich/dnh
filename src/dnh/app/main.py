@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.resources
 import json
 import os
 import pathlib
@@ -19,7 +20,7 @@ from dnh.llm.client import LLM
 from dnh.llm.providers.openai_compatible import OpenAICompatibleAdapter
 from dnh.app.orchestrator import Orchestrator
 
-_RULESETS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent.parent / "rulesets"
+_PKG = importlib.resources.files("dnh")
 
 app = FastAPI(title="dnh")
 
@@ -28,7 +29,7 @@ _persistence = Persistence(base_dir=pathlib.Path("campaigns"))
 
 
 def _load_ruleset() -> Ruleset:
-    data = json.loads((_RULESETS_DIR / "default-d20.json").read_text(encoding="utf-8"))
+    data = json.loads((_PKG / "rulesets" / "default-d20.json").read_text(encoding="utf-8"))
     return Ruleset(**data)
 
 
@@ -182,6 +183,10 @@ def get_log(campaign_id: str, n: int = 20) -> list[dict[str, Any]]:
 # Serve frontend — must be last so API routes take priority
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-_FRONTEND_DIR = pathlib.Path(__file__).resolve().parent.parent.parent.parent / "frontend"
-if _FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="static")
+_frontend_ref = _PKG / "frontend"
+try:
+    _frontend_path = str(_frontend_ref)
+    if pathlib.Path(_frontend_path).is_dir():
+        app.mount("/", StaticFiles(directory=_frontend_path, html=True), name="static")
+except Exception:
+    pass
