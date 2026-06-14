@@ -181,6 +181,20 @@ async function readSSE(body, handlers) {
   const decoder = new TextDecoder();
   let buf = '';
 
+  // Event state persists across network chunks (an event may span reads).
+  let event = null;
+  let dataLines = [];
+
+  const dispatch = () => {
+    if (event === null && dataLines.length === 0) return;
+    const name = event || 'message';
+    const data = dataLines.join('\n');
+    const handler = handlers[name];
+    if (handler) handler(name === 'done' ? tryParseJSON(data) : data);
+    event = null;
+    dataLines = [];
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -189,24 +203,23 @@ async function readSSE(body, handlers) {
     const lines = buf.split('\n');
     buf = lines.pop();  // incomplete last line stays in buffer
 
-    let event = null;
-    let data = null;
-    for (const line of lines) {
-      if (line.startsWith('event:')) {
-        event = line.slice(6).trim();
+    for (let line of lines) {
+      if (line.endsWith('\r')) line = line.slice(0, -1);  // sse-starlette uses \r\n
+
+      if (line === '') {
+        dispatch();                       // blank line terminates an event
+      } else if (line.startsWith(':')) {
+        continue;                         // comment line, ignore
+      } else if (line.startsWith('event:')) {
+        event = line.slice(6).replace(/^ /, '');
       } else if (line.startsWith('data:')) {
-        data = line.slice(5).trim();
-      } else if (line === '' && event !== null) {
-        const handler = handlers[event];
-        if (handler) {
-          const parsed = (event === 'done') ? tryParseJSON(data) : data;
-          handler(parsed);
-        }
-        event = null;
-        data = null;
+        // Strip exactly one leading space (SSE spec) — preserve all other
+        // whitespace so spaces inside narration tokens survive.
+        dataLines.push(line.slice(5).replace(/^ /, ''));
       }
     }
   }
+  dispatch();  // flush any trailing event with no terminating blank line
 }
 
 function tryParseJSON(s) {
