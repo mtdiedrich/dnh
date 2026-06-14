@@ -20,6 +20,16 @@ from urllib import request as url_request
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
+# Prefer the venv's own python.exe so the subprocess gets a clean sys.path
+# (sys.executable inside a uv tool is the standalone uv Python, not the venv
+# Python, which causes conda's site-packages to leak in via user-site).
+_VENV_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_VENV_PYTHON = (
+    _VENV_ROOT / "Scripts" / "python.exe"   # Windows
+    if (_VENV_ROOT / "Scripts" / "python.exe").exists()
+    else _VENV_ROOT / "bin" / "python"       # Unix
+)
+
 
 def _find_llm_server_exe() -> str | None:
     """Locate llama-server: env override → PATH → WinGet packages."""
@@ -110,11 +120,12 @@ def _start_llm_server(
 
 
 def _start_web_server_proc(host: str, port: int) -> "subprocess.Popen[bytes]":
-    """Launch uvicorn in a subprocess, stripping PYTHONPATH so conda can't contaminate imports."""
+    """Launch uvicorn using the venv's python.exe for a clean, conda-free sys.path."""
+    python = str(_VENV_PYTHON) if _VENV_PYTHON.exists() else sys.executable
     clean_env = dict(os.environ)
     clean_env.pop("PYTHONPATH", None)
     return subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "dnh.app.main:app",
+        [python, "-m", "uvicorn", "dnh.app.main:app",
          "--host", host, "--port", str(port), "--log-level", "warning"],
         env=clean_env,
     )
