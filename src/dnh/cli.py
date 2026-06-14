@@ -126,7 +126,7 @@ def _start_web_server_proc(host: str, port: int) -> "subprocess.Popen[bytes]":
     clean_env.pop("PYTHONPATH", None)
     return subprocess.Popen(
         [python, "-m", "uvicorn", "dnh.app.main:app",
-         "--host", host, "--port", str(port), "--log-level", "warning"],
+         "--host", host, "--port", str(port), "--log-level", "info"],
         env=clean_env,
     )
 

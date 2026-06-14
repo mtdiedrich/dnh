@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import importlib.resources
 import json
+import logging
 import os
 import pathlib
 import re
+import sys
 import uuid
 from typing import Any
 
@@ -22,6 +24,20 @@ from dnh.app.orchestrator import Orchestrator
 
 _PKG = importlib.resources.files("dnh")
 
+
+# ---------------------------------------------------------------------------
+# Logging — emit to stderr so it shows in the terminal running `dnh`
+# ---------------------------------------------------------------------------
+logger = logging.getLogger("dnh")
+if not logger.handlers:
+    _h = logging.StreamHandler(sys.stderr)
+    _h.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(name)s: %(message)s",
+                                      datefmt="%H:%M:%S"))
+    logger.addHandler(_h)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+
 app = FastAPI(title="dnh")
 
 # Module-level singletons — monkeypatched in tests
@@ -36,6 +52,7 @@ def _load_ruleset() -> Ruleset:
 def _make_llm() -> LLM:
     base_url = os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434")
     model = os.environ.get("DNH_LLM_MODEL", "llama3")
+    logger.info("LLM config: base_url=%s  model=%s", base_url, model)
     return OpenAICompatibleAdapter(base_url=base_url, model=model, stream=True)
 
 
@@ -134,11 +151,17 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
         on_reasoning=on_reasoning,
     )
 
+    logger.info("turn %s [%s]: player_input=%r", body.turn_number, campaign_id, body.player_input)
+
     def run_sync() -> None:
         try:
+            logger.info("turn %s: calling orchestrator…", body.turn_number)
             result = orchestrator.run_turn(body.player_input, body.turn_number)
+            logger.info("turn %s: done — %d chars narration, %d tool calls",
+                        body.turn_number, len(result.narration or ""), len(result.tool_log))
             result_holder.append(result)
         except Exception as exc:
+            logger.exception("turn %s: orchestrator FAILED", body.turn_number)
             result_holder.append(exc)
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -151,7 +174,9 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
             if item is None:
                 result = result_holder[0] if result_holder else None
                 if isinstance(result, Exception):
-                    yield {"event": "error", "data": str(result)}
+                    # Include the exception type so the browser shows something actionable
+                    msg = f"{type(result).__name__}: {result}"
+                    yield {"event": "error", "data": msg}
                 else:
                     done_data: dict[str, Any] = {
                         "turn_number": result.turn_number if result else body.turn_number,

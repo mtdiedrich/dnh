@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import pathlib
 from dataclasses import dataclass, field
 from typing import Callable, Any
+
+logger = logging.getLogger("dnh.orchestrator")
 
 from dnh.engine.models import Character, Ruleset, Scene
 from dnh.engine.clock import Clock
@@ -202,7 +205,11 @@ class Orchestrator:
         narration = ""
 
         for _round in range(self._max_tool_rounds + 1):
+            logger.info("tool loop round %d: calling LLM (%d msgs, %d tools)…",
+                        _round, len(messages), len(tools))
             turn = self._llm.turn(messages, tools, system_prompt, self._on_token, self._on_reasoning)
+            logger.info("tool loop round %d: LLM returned %d tool call(s), %d chars text",
+                        _round, len(turn.tool_calls), len(turn.text or ""))
 
             if not turn.tool_calls:
                 narration = turn.text or ""
