@@ -1,0 +1,301 @@
+'use strict';
+
+const API = '';  // same origin
+
+let campaignId = null;
+let turnNumber = 0;
+
+// ── DOM refs ──────────────────────────────────────────────────────────────
+
+const $narration   = document.getElementById('narration-panel');
+const $sidePanel   = document.getElementById('side-panel');
+const $gameTime    = document.getElementById('game-time');
+const $pcSheet     = document.getElementById('pc-sheet');
+const $sceneInfo   = document.getElementById('scene-info');
+const $campLabel   = document.getElementById('campaign-label');
+
+const $newForm     = document.getElementById('new-campaign-form');
+const $campName    = document.getElementById('camp-name');
+const $campSeed    = document.getElementById('camp-seed');
+const $createBtn   = document.getElementById('create-btn');
+
+const $inputRow    = document.getElementById('input-row');
+const $playerInput = document.getElementById('player-input');
+const $sendBtn     = document.getElementById('send-btn');
+
+// ── Init ─────────────────────────────────────────────────────────────────
+
+async function init() {
+  const hash = location.hash.slice(1);
+  if (hash) {
+    await loadCampaign(hash);
+  } else {
+    showNewCampaignForm();
+  }
+}
+
+function showNewCampaignForm() {
+  $newForm.hidden = false;
+  $inputRow.hidden = true;
+  $campName.focus();
+}
+
+// ── Create campaign ───────────────────────────────────────────────────────
+
+$createBtn.addEventListener('click', createCampaign);
+$campName.addEventListener('keydown', e => { if (e.key === 'Enter') createCampaign(); });
+
+async function createCampaign() {
+  const name = $campName.value.trim();
+  if (!name) { $campName.focus(); return; }
+  const seed = parseInt($campSeed.value, 10) || 42;
+
+  $createBtn.disabled = true;
+  try {
+    const resp = await fetch(`${API}/campaigns`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, rng_seed: seed, ruleset_id: 'default-d20' }),
+    });
+    if (!resp.ok) throw new Error(`Create failed: ${resp.status}`);
+    const data = await resp.json();
+    location.hash = data.id;
+    $newForm.hidden = true;
+    await loadCampaign(data.id);
+  } catch (err) {
+    appendError(err.message);
+  } finally {
+    $createBtn.disabled = false;
+  }
+}
+
+// ── Load campaign ─────────────────────────────────────────────────────────
+
+async function loadCampaign(id) {
+  campaignId = id;
+  turnNumber = 0;
+
+  try {
+    const resp = await fetch(`${API}/campaigns/${id}`);
+    if (!resp.ok) {
+      if (resp.status === 404) {
+        appendError(`Campaign "${id}" not found. Create a new one.`);
+        showNewCampaignForm();
+        return;
+      }
+      throw new Error(`Load failed: ${resp.status}`);
+    }
+    const campaign = await resp.json();
+    $campLabel.textContent = `#${id}`;
+    renderSidePanel(campaign, null);
+
+    // Figure out turn number from log length
+    try {
+      const logResp = await fetch(`${API}/campaigns/${id}/log?n=100`);
+      if (logResp.ok) {
+        const entries = await logResp.json();
+        turnNumber = entries.length;
+        if (entries.length > 0) {
+          const last = entries[entries.length - 1];
+          renderSceneFromSnapshot(last.scene_snapshot);
+        }
+      }
+    } catch (_) { /* non-fatal */ }
+
+    $newForm.hidden = true;
+    $inputRow.hidden = false;
+    $playerInput.focus();
+  } catch (err) {
+    appendError(err.message);
+  }
+}
+
+// ── Send turn ─────────────────────────────────────────────────────────────
+
+$sendBtn.addEventListener('click', () => sendTurn($playerInput.value.trim()));
+$playerInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) sendTurn($playerInput.value.trim());
+});
+
+async function sendTurn(text) {
+  if (!text || !campaignId) return;
+
+  $playerInput.value = '';
+  $playerInput.disabled = true;
+  $sendBtn.disabled = true;
+
+  appendPlayerInput(text);
+  const streamPara = appendStreamingPara();
+
+  try {
+    const resp = await fetch(`${API}/campaigns/${campaignId}/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ player_input: text, turn_number: turnNumber }),
+    });
+
+    if (!resp.ok) throw new Error(`Turn failed: ${resp.status}`);
+
+    await readSSE(resp.body, {
+      token(data) {
+        streamPara.textContent += data;
+        scrollBottom();
+      },
+      done(data) {
+        streamPara.classList.remove('narration-streaming');
+        turnNumber++;
+        scrollBottom();
+        refreshSidePanel();
+      },
+      error(data) {
+        streamPara.classList.remove('narration-streaming');
+        appendError(data);
+      },
+    });
+  } catch (err) {
+    streamPara.classList.remove('narration-streaming');
+    appendError(err.message);
+  } finally {
+    $playerInput.disabled = false;
+    $sendBtn.disabled = false;
+    $playerInput.focus();
+  }
+}
+
+// ── SSE reader ────────────────────────────────────────────────────────────
+
+async function readSSE(body, handlers) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+
+    const lines = buf.split('\n');
+    buf = lines.pop();  // incomplete last line stays in buffer
+
+    let event = null;
+    let data = null;
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        event = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        data = line.slice(5).trim();
+      } else if (line === '' && event !== null) {
+        const handler = handlers[event];
+        if (handler) {
+          const parsed = (event === 'done') ? tryParseJSON(data) : data;
+          handler(parsed);
+        }
+        event = null;
+        data = null;
+      }
+    }
+  }
+}
+
+function tryParseJSON(s) {
+  try { return JSON.parse(s); } catch (_) { return s; }
+}
+
+// ── Side panel refresh ────────────────────────────────────────────────────
+
+async function refreshSidePanel() {
+  if (!campaignId) return;
+  try {
+    const [campResp, logResp] = await Promise.all([
+      fetch(`${API}/campaigns/${campaignId}`),
+      fetch(`${API}/campaigns/${campaignId}/log?n=1`),
+    ]);
+    const campaign = campResp.ok ? await campResp.json() : null;
+    const log = logResp.ok ? await logResp.json() : [];
+    const lastEntry = log.length > 0 ? log[0] : null;
+    if (campaign) renderSidePanel(campaign, lastEntry);
+  } catch (_) { /* non-fatal */ }
+}
+
+// ── Render ────────────────────────────────────────────────────────────────
+
+function renderSidePanel(campaign, logEntry) {
+  const gt = campaign.game_time || {};
+  $gameTime.textContent = `⏱ Day ${gt.day ?? '?'} · ${capitalize(gt.segment ?? '')}`;
+
+  // PC sheet comes from campaign creation defaults — we don't have it directly
+  // so render what we know; log scene_snapshot has present list
+  $pcSheet.innerHTML = `<div class="pc-name">Hero</div>
+<div class="attr-grid">
+  <span>STR</span><span>—</span>
+  <span>DEX</span><span>—</span>
+  <span>INT</span><span>—</span>
+  <span>CHA</span><span>—</span>
+  <span>WIL</span><span>—</span>
+</div>`;
+
+  if (logEntry && logEntry.scene_snapshot) {
+    renderSceneFromSnapshot(logEntry.scene_snapshot);
+  } else {
+    $sceneInfo.innerHTML = '<div class="scene-location">—</div>';
+  }
+}
+
+function renderSceneFromSnapshot(snapshot) {
+  if (!snapshot) return;
+  const loc = snapshot.location || '—';
+  const present = (snapshot.present || []).join(', ') || '—';
+  $sceneInfo.innerHTML = `
+    <div class="scene-location">${escHtml(loc)}</div>
+    <div class="scene-present">Present: ${escHtml(present)}</div>`;
+}
+
+// ── DOM helpers ───────────────────────────────────────────────────────────
+
+function appendPlayerInput(text) {
+  const p = document.createElement('p');
+  p.className = 'player-input';
+  p.textContent = text;
+  $narration.appendChild(p);
+  scrollBottom();
+}
+
+function appendStreamingPara() {
+  const p = document.createElement('p');
+  p.className = 'narration narration-streaming';
+  $narration.appendChild(p);
+  scrollBottom();
+  return p;
+}
+
+function appendError(msg) {
+  const p = document.createElement('p');
+  p.className = 'error';
+  p.textContent = msg;
+  $narration.appendChild(p);
+  scrollBottom();
+}
+
+function scrollBottom() {
+  $narration.scrollTop = $narration.scrollHeight;
+}
+
+function capitalize(s) {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// ── Boot ─────────────────────────────────────────────────────────────────
+
+window.addEventListener('hashchange', () => {
+  const id = location.hash.slice(1);
+  if (id && id !== campaignId) loadCampaign(id);
+});
+
+init();

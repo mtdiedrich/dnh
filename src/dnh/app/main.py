@@ -171,3 +171,11 @@ def get_log(campaign_id: str, n: int = 20) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             pass
     return entries
+
+
+# Serve frontend — must be last so API routes take priority
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+_FRONTEND_DIR = pathlib.Path(__file__).resolve().parent.parent.parent.parent / "frontend"
+if _FRONTEND_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="static")
