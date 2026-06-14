@@ -13,6 +13,7 @@ const $gameTime    = document.getElementById('game-time');
 const $pcSheet     = document.getElementById('pc-sheet');
 const $sceneInfo   = document.getElementById('scene-info');
 const $campLabel   = document.getElementById('campaign-label');
+const $modelLabel  = document.getElementById('model-label');
 
 const $newForm     = document.getElementById('new-campaign-form');
 const $campName    = document.getElementById('camp-name');
@@ -26,12 +27,25 @@ const $sendBtn     = document.getElementById('send-btn');
 // ── Init ─────────────────────────────────────────────────────────────────
 
 async function init() {
+  loadModelLabel();  // fire-and-forget; header fills in when ready
   const hash = location.hash.slice(1);
   if (hash) {
     await loadCampaign(hash);
   } else {
     showNewCampaignForm();
   }
+}
+
+async function loadModelLabel() {
+  try {
+    const resp = await fetch(`${API}/config`);
+    if (!resp.ok) return;
+    const cfg = await resp.json();
+    if (cfg.model) {
+      $modelLabel.textContent = cfg.model;
+      $modelLabel.title = `Active LLM model — ${cfg.base_url || ''}`;
+    }
+  } catch (_) { /* non-fatal */ }
 }
 
 function showNewCampaignForm() {

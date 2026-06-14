@@ -48,6 +48,21 @@ header h1 {
   font-family: monospace;
 }
 
+#model-label {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-family: monospace;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.15rem 0.5rem;
+}
+
+#model-label:empty {
+  display: none;
+}
+
 /* ── Main ── */
 main {
   display: flex;

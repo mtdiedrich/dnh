@@ -83,6 +83,15 @@ class TurnRequest(BaseModel):
 # Endpoints
 # ---------------------------------------------------------------------------
 
+@app.get("/config")
+def get_config() -> dict[str, Any]:
+    """Runtime LLM config so the UI can show which model is in use."""
+    return {
+        "model": os.environ.get("DNH_LLM_MODEL", "llama3"),
+        "base_url": os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434"),
+    }
+
+
 @app.post("/campaigns", status_code=201)
 def create_campaign(body: CreateCampaignRequest) -> dict[str, Any]:
     campaign_id = f"{_slugify(body.name)}_{uuid.uuid4().hex[:6]}"
