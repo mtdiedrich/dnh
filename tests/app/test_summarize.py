@@ -1,8 +1,8 @@
 """Tests for the Summarizer and its orchestrator wiring."""
 from __future__ import annotations
 
+import importlib.resources
 import json
-import pathlib
 from typing import Any, Sequence
 
 import pytest
@@ -16,7 +16,7 @@ from dnh.llm.providers.fake_provider import FakeProviderAdapter
 from dnh.app.summarize import Summarizer
 from dnh.app.orchestrator import Orchestrator
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 _LOG_ENTRIES = [
     {"turn": 0, "player_input": "look around", "narration": "You see the mall.", "tool_log": [], "scene_snapshot": {}},

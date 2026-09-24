@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>dnh</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>dnh</h1>
+    <span id="campaign-label"></span>
+    <span id="model-label" title="Active LLM model"></span>
+  </header>
+
+  <main>
+    <section id="narration-panel"></section>
+    <aside id="side-panel">
+      <div id="game-time"></div>
+      <hr>
+      <div id="pc-sheet"></div>
+      <hr>
+      <div id="scene-info"></div>
+    </aside>
+  </main>
+
+  <footer>
+    <div id="new-campaign-form">
+      <input id="camp-name" placeholder="Campaign name" autocomplete="off" />
+      <input id="camp-seed" type="number" value="42" min="0" />
+      <button id="create-btn">Create</button>
+    </div>
+    <div id="input-row" hidden>
+      <input id="player-input" placeholder="What do you do?" autocomplete="off" />
+      <button id="send-btn">Send</button>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

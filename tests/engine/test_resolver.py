@@ -1,12 +1,12 @@
+import importlib.resources
 import json
-import pathlib
 import pytest
 
 from dnh.engine.models import Ruleset, Character, ActiveStatus, StatusDuration, SocialConfig
 from dnh.engine.rng import RNG
 from dnh.engine.resolver import CheckResolver, CheckOutcome, OpposedOutcome
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 
 @pytest.fixture

@@ -1,11 +1,11 @@
+import importlib.resources
 import json
-import pathlib
 import pytest
 
 from dnh.engine.models import Ruleset, Character, Scene, Location, GameTime, Goal
 from dnh.app.context import build_director_context
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 
 @pytest.fixture

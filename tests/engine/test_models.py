@@ -1,5 +1,5 @@
+import importlib.resources
 import json
-import pathlib
 import pytest
 
 from dnh.engine.models import (
@@ -31,7 +31,7 @@ from dnh.engine.models import (
     PendingCheck,
 )
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 RULESET_DICT = {
     "id": "default-d20",

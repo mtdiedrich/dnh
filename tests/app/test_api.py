@@ -92,6 +92,20 @@ async def test_get_nonexistent_campaign(client):
 
 
 # ---------------------------------------------------------------------------
+# Test — /config exposes the active LLM model
+# ---------------------------------------------------------------------------
+
+async def test_get_config(client, monkeypatch):
+    monkeypatch.setenv("DNH_LLM_MODEL", "my-test-model")
+    monkeypatch.setenv("DNH_LLM_BASE_URL", "http://example:9999")
+    resp = await client.get("/config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["model"] == "my-test-model"
+    assert data["base_url"] == "http://example:9999"
+
+
+# ---------------------------------------------------------------------------
 # Test 4 — run a turn, collect SSE events: ≥1 token event, exactly 1 done event
 # ---------------------------------------------------------------------------
 

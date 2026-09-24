@@ -1,0 +1,256 @@
+:root {
+  --bg: #1a1a2e;
+  --surface: #16213e;
+  --accent: #e94560;
+  --text: #eaeaea;
+  --muted: #8892a4;
+  --border: #2a2a4a;
+  --radius: 6px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Georgia', serif;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Header ── */
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 1.2rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+header h1 {
+  font-size: 1.2rem;
+  color: var(--accent);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+#campaign-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-family: monospace;
+}
+
+/* ── Main ── */
+main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ── Narration panel ── */
+#narration-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.4rem 1.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+#narration-panel p.player-input {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.9rem;
+}
+
+#narration-panel p.player-input::before {
+  content: '> ';
+  color: var(--accent);
+}
+
+#narration-panel p.narration {
+  color: var(--text);
+}
+
+#narration-panel p.error {
+  color: var(--accent);
+  font-size: 0.85rem;
+  border-left: 3px solid var(--accent);
+  padding-left: 0.6rem;
+}
+
+/* ── Reasoning block ── */
+.reasoning-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.reasoning-block summary {
+  cursor: pointer;
+  font-style: italic;
+  list-style: none;
+  user-select: none;
+}
+
+.reasoning-block summary::before {
+  content: '▸ ';
+  color: var(--accent);
+}
+
+details[open].reasoning-block summary::before {
+  content: '▾ ';
+}
+
+.reasoning-block pre {
+  margin-top: 0.4rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: monospace;
+  font-size: 0.75rem;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.narration-streaming::after {
+  content: '▋';
+  animation: blink 1s step-start infinite;
+  color: var(--accent);
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* ── Side panel ── */
+#side-panel {
+  width: 280px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+#side-panel hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0.2rem 0;
+}
+
+#game-time {
+  color: var(--accent);
+  font-weight: bold;
+  font-size: 0.9rem;
+}
+
+#pc-sheet .pc-name {
+  font-weight: bold;
+  margin-bottom: 0.3rem;
+}
+
+#pc-sheet .attr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.15rem 0.5rem;
+  color: var(--muted);
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+
+#scene-info .scene-location {
+  color: var(--text);
+  font-weight: bold;
+  margin-bottom: 0.3rem;
+}
+
+#scene-info .scene-present {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* ── Footer ── */
+footer {
+  flex-shrink: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 0.8rem 1rem;
+}
+
+#new-campaign-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+#input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+input[type="text"],
+input:not([type]),
+input[type="number"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 0.45rem 0.75rem;
+  font-size: 0.95rem;
+  font-family: inherit;
+  outline: none;
+}
+
+input:not([type]),
+#player-input {
+  flex: 1;
+}
+
+#camp-name { flex: 1; }
+#camp-seed { width: 90px; }
+
+input:focus {
+  border-color: var(--accent);
+}
+
+button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  padding: 0.45rem 1rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }

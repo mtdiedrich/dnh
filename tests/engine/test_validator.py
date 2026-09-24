@@ -11,10 +11,10 @@ from dnh.engine.models import (
 )
 from dnh.engine.validator import Validator
 
+import importlib.resources
 import json
-import pathlib
 
-RULESETS_DIR = pathlib.Path(__file__).parent.parent.parent / "rulesets"
+RULESETS_DIR = importlib.resources.files("dnh").joinpath("rulesets")
 
 
 @pytest.fixture

@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.resources
 import json
+import logging
 import os
 import pathlib
 import re
+import sys
 import uuid
 from typing import Any
 
@@ -19,7 +22,21 @@ from dnh.llm.client import LLM
 from dnh.llm.providers.openai_compatible import OpenAICompatibleAdapter
 from dnh.app.orchestrator import Orchestrator
 
-_RULESETS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent.parent / "rulesets"
+_PKG = importlib.resources.files("dnh")
+
+
+# ---------------------------------------------------------------------------
+# Logging — emit to stderr so it shows in the terminal running `dnh`
+# ---------------------------------------------------------------------------
+logger = logging.getLogger("dnh")
+if not logger.handlers:
+    _h = logging.StreamHandler(sys.stderr)
+    _h.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(name)s: %(message)s",
+                                      datefmt="%H:%M:%S"))
+    logger.addHandler(_h)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
 
 app = FastAPI(title="dnh")
 
@@ -28,14 +45,15 @@ _persistence = Persistence(base_dir=pathlib.Path("campaigns"))
 
 
 def _load_ruleset() -> Ruleset:
-    data = json.loads((_RULESETS_DIR / "default-d20.json").read_text(encoding="utf-8"))
+    data = json.loads((_PKG / "rulesets" / "default-d20.json").read_text(encoding="utf-8"))
     return Ruleset(**data)
 
 
 def _make_llm() -> LLM:
     base_url = os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434")
     model = os.environ.get("DNH_LLM_MODEL", "llama3")
-    return OpenAICompatibleAdapter(base_url=base_url, model=model)
+    logger.info("LLM config: base_url=%s  model=%s", base_url, model)
+    return OpenAICompatibleAdapter(base_url=base_url, model=model, stream=True)
 
 
 _ruleset = _load_ruleset()
@@ -64,6 +82,15 @@ class TurnRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
+@app.get("/config")
+def get_config() -> dict[str, Any]:
+    """Runtime LLM config so the UI can show which model is in use."""
+    return {
+        "model": os.environ.get("DNH_LLM_MODEL", "llama3"),
+        "base_url": os.environ.get("DNH_LLM_BASE_URL", "http://localhost:11434"),
+    }
+
 
 @app.post("/campaigns", status_code=201)
 def create_campaign(body: CreateCampaignRequest) -> dict[str, Any]:
@@ -114,11 +141,15 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
         raise HTTPException(status_code=404, detail="Campaign not found")
 
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[str | None] = asyncio.Queue()
+    # queue items: (event_name, data) tuples, or None as the done sentinel
+    queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
     result_holder: list[Any] = []
 
     def on_token(token: str) -> None:
-        loop.call_soon_threadsafe(queue.put_nowait, token)
+        loop.call_soon_threadsafe(queue.put_nowait, ("token", token))
+
+    def on_reasoning(token: str) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, ("reasoning", token))
 
     orchestrator = Orchestrator(
         llm=_make_llm(),
@@ -126,13 +157,20 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
         persistence=_persistence,
         campaign_id=campaign_id,
         on_token=on_token,
+        on_reasoning=on_reasoning,
     )
+
+    logger.info("turn %s [%s]: player_input=%r", body.turn_number, campaign_id, body.player_input)
 
     def run_sync() -> None:
         try:
+            logger.info("turn %s: calling orchestrator…", body.turn_number)
             result = orchestrator.run_turn(body.player_input, body.turn_number)
+            logger.info("turn %s: done — %d chars narration, %d tool calls",
+                        body.turn_number, len(result.narration or ""), len(result.tool_log))
             result_holder.append(result)
         except Exception as exc:
+            logger.exception("turn %s: orchestrator FAILED", body.turn_number)
             result_holder.append(exc)
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -141,19 +179,22 @@ async def run_turn_endpoint(campaign_id: str, body: TurnRequest) -> EventSourceR
 
     async def generate():
         while True:
-            token = await queue.get()
-            if token is None:
-                item = result_holder[0] if result_holder else None
-                if isinstance(item, Exception):
-                    yield {"event": "error", "data": str(item)}
+            item = await queue.get()
+            if item is None:
+                result = result_holder[0] if result_holder else None
+                if isinstance(result, Exception):
+                    # Include the exception type so the browser shows something actionable
+                    msg = f"{type(result).__name__}: {result}"
+                    yield {"event": "error", "data": msg}
                 else:
                     done_data: dict[str, Any] = {
-                        "turn_number": item.turn_number if item else body.turn_number,
-                        "tool_log": item.tool_log if item else [],
+                        "turn_number": result.turn_number if result else body.turn_number,
+                        "tool_log": result.tool_log if result else [],
                     }
                     yield {"event": "done", "data": json.dumps(done_data)}
                 break
-            yield {"event": "token", "data": token}
+            event_name, data = item
+            yield {"event": event_name, "data": data}
 
     return EventSourceResponse(generate())
 
@@ -171,3 +212,15 @@ def get_log(campaign_id: str, n: int = 20) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             pass
     return entries
+
+
+# Serve frontend — must be last so API routes take priority
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+_frontend_ref = _PKG / "frontend"
+try:
+    _frontend_path = str(_frontend_ref)
+    if pathlib.Path(_frontend_path).is_dir():
+        app.mount("/", StaticFiles(directory=_frontend_path, html=True), name="static")
+except Exception:
+    pass

@@ -23,6 +23,7 @@ StreamBackendFn = Callable[
         str | None,
         str,
         Callable[[str], None] | None,
+        Callable[[str], None] | None,
     ],
     dict[str, Any],
 ]
@@ -60,10 +61,11 @@ class OpenAICompatibleAdapter(LLM):
         tools: Sequence[dict[str, Any]],
         system: str | None,
         on_token: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
     ) -> Turn:
         if self._stream:
             payload = self._backend_stream(
-                messages, tools, system, self._model, on_token
+                messages, tools, system, self._model, on_token, on_reasoning
             )
         else:
             payload = self._backend(messages, tools, system, self._model)
@@ -162,6 +164,7 @@ class OpenAICompatibleAdapter(LLM):
         system: str | None,
         model: str,
         on_token: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         provider_messages = self._to_provider_messages(messages, system)
         provider_tools = self._to_provider_tools(tools)
@@ -250,7 +253,9 @@ class OpenAICompatibleAdapter(LLM):
                 reasoning_fragment = delta.get("reasoning_content")
                 if isinstance(reasoning_fragment, str) and reasoning_fragment:
                     accumulated_reasoning.append(reasoning_fragment)
-                    if notify is not None:
+                    if on_reasoning is not None:
+                        on_reasoning(reasoning_fragment)
+                    elif notify is not None:
                         notify()
                 for tc_delta in delta.get("tool_calls") or []:
                     saw_tool_call = True
